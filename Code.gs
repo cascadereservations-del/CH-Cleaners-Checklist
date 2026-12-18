@@ -16,6 +16,12 @@
  *     Supabase Edge Function (submit-cleaning).
  *  7. Authorise the script when prompted on the first run.
  *
+ *  CHANGELOG v3.11 (2026-12-18, report e-mail v2):
+ *  - NEW:  ReportEmail.gs builds the report e-mail from payload.verified
+ *          (submit-cleaning): meter photos side by side over the typed
+ *          readings, verifier box, utilities this booking, photo thumbnails
+ *          with their times, meter photos attached. Falls back to
+ *          _buildEmailHtml on any error.
  *  CHANGELOG v3.10 (2026-09-19, SPEC-15 phase 1):
  *  - NEW:  _handleSubmit success response also carries
  *          files: [{ section, name, fileId, url }] for every photo saved,
@@ -530,6 +536,7 @@ function _handleSubmit(payload, subId) {
   // ── Upload photos to Drive (v3.8: supports Storage URL + legacy base64) ──
   const photoLinks = {};
   const archivedFiles = [];   // v3.10: returned so Supabase can store the Drive ids (SPEC-15)
+  const reportPhotos = [];   // v3.11: every saved photo with its bytes and time, for the report e-mail (ReportEmail.gs)
   for (const sectionId in photos) {
     const sectionPhotos = photos[sectionId];
     if (!sectionPhotos || !sectionPhotos.length) continue;
@@ -551,6 +558,9 @@ function _handleSubmit(payload, subId) {
             sectionLabel: sectionNames[sectionId] || sectionId
           });
           archivedFiles.push({ section: sectionId, name: existing.getName(), fileId: existing.getId(), url: existing.getUrl() });
+          reportPhotos.push({ section: sectionId, index: i, name: existing.getName(), url: existing.getUrl(), fileId: existing.getId(),
+            srcFileId: photo.fileId || null, blob: null, takenAt: photo.takenAt || null, flagged: false,
+            folderUrl: sectionFolder.getUrl() });   // v3.11: bytes read from Drive only if the e-mail shows it
           return;
         }
         var blob;
@@ -612,6 +622,9 @@ function _handleSubmit(payload, subId) {
           sectionLabel: sectionNames[sectionId] || sectionId
         });
         archivedFiles.push({ section: sectionId, name: file.getName(), fileId: file.getId(), url: file.getUrl() });
+        reportPhotos.push({ section: sectionId, index: i, name: file.getName(), url: file.getUrl(), fileId: file.getId(),
+          srcFileId: photo.fileId || null, blob: blob, takenAt: photo.takenAt || null, flagged: !!flagReason,
+          folderUrl: sectionFolder.getUrl() });
 
       } catch (photoErr) {
         Logger.log('Photo error (' + sectionId + ' #' + i + '): ' + photoErr.toString());
@@ -643,7 +656,7 @@ function _handleSubmit(payload, subId) {
   );
 
   // ── Send HTML email ───────────────────────────────────────────
-  const htmlEmail = _buildEmailHtml({
+  const emailArgs = {
     cleaningDate, cleanerName, unitName, startTime, endTime, elapsedTime,
     electricReading, waterReading,
     deltaKwh:     deltaKwh,     deltaM3:     deltaM3,
@@ -652,15 +665,27 @@ function _handleSubmit(payload, subId) {
     rate: completionRate, done: doneItems, total: totalItems,
     urgentText, notesArr, photoLinks, sectionNames, checklistDetails,
     reportFolderUrl: reportFolder.getUrl()
-  });
+  };
+  // v3.11: the report e-mail v2 (ReportEmail.gs). Any error there sends today's e-mail instead.
+  var emailV2 = null;
+  try { emailV2 = _buildReportEmailV2(emailArgs, payload, reportPhotos); }
+  catch (v2Err) { Logger.log('Report e-mail v2 failed, sending the classic one: ' + v2Err); }
+  const htmlEmail = emailV2 ? emailV2.html : _buildEmailHtml(emailArgs);
 
   if (EMAIL_RECIPIENTS && EMAIL_RECIPIENTS.trim()) {
-    MailApp.sendEmail({
+    var mail = {
       to:       EMAIL_RECIPIENTS,
       subject:  emailSubject,
       htmlBody: htmlEmail,
       name:     'Cascade Hideaway'
-    });
+    };
+    if (emailV2) { mail.inlineImages = emailV2.inlineImages; mail.attachments = emailV2.attachments; }
+    try { MailApp.sendEmail(mail); }
+    catch (mailErr) {
+      if (!emailV2) throw mailErr;
+      Logger.log('Report e-mail v2 send failed, sending the classic one: ' + mailErr);
+      MailApp.sendEmail({ to: EMAIL_RECIPIENTS, subject: emailSubject, htmlBody: _buildEmailHtml(emailArgs), name: 'Cascade Hideaway' });
+    }
     Logger.log('Email sent to ' + EMAIL_RECIPIENTS);
   }
 

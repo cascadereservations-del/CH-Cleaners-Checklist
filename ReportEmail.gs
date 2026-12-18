@@ -12,7 +12,7 @@
  */
 
 var RE_INK = '#22333B', RE_BROWN = '#5E503F', RE_SAND = '#EAE0D5', RE_PAPER = '#f9f8f5', RE_GREEN = '#006B54',
-    RE_RED = '#C1414D', RE_GREY = '#888', RE_LINE = '#DCD4CA', RE_TZ = 'Asia/Manila';
+    RE_RED = '#C1414D', RE_GREY = '#76695C', RE_LINE = '#DCD4CA', RE_TZ = 'Asia/Manila';
 var RE_LBL = 'display:block;font-size:0.72em;font-weight:700;color:' + RE_BROWN + ';text-transform:uppercase;letter-spacing:1px;';
 var RE_SECTION_DEFAULTS = {
   section_meter: 'Meter Readings', meterPhotos: 'Meter Readings', section_condition: 'Unit Condition',
@@ -27,19 +27,19 @@ function _reIsMeter(section) { return section === 'section_meter' || section ===
 function _reLabel(section, sectionNames) {
   var raw = (sectionNames && sectionNames[section]) || RE_SECTION_DEFAULTS[section]
     || (/^issue_/.test(section) ? 'Issue' : section);
-  return String(raw).replace(/[⚡💧🔍🛏️✨🧹👤📋⏳]/g, '').trim();
+  return String(raw).replace(/[⚡💧🔍🛏✨🧹👤📋⏳📂]\uFE0F?/gu, '').trim();
 }
 
 function _reNum(v) { var n = (typeof v === 'number') ? v : parseFloat(v); return isFinite(n) ? n : null; }
 
 function _reFmt(n, dp) {
-  if (n === null || n === undefined || !isFinite(n)) return '—';
+  if (n === null || n === undefined || !isFinite(n)) return 'n/a';
   var s = Number(n).toFixed(dp), parts = s.split('.');
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return parts.join('.');
 }
 
-function _rePeso(n) { return (n === null || n === undefined || !isFinite(n)) ? '—' : '₱' + _reFmt(n, 2); }
+function _rePeso(n) { return (n === null || n === undefined || !isFinite(n)) ? 'n/a' : '₱' + _reFmt(n, 2); }
 
 function _reDate(iso) {   // a takenAt ISO string to a Date, or null
   if (!iso) return null;
@@ -99,7 +99,8 @@ function _reFindings(d, payload, v, reportPhotos, meters) {
   var warn = [], ok = [];
   // 1. the meter photos against the typed numbers (the check the photo sweep made)
   if (v && v.electric && v.water) {
-    var checks = [['Electric', v.electric, 'kWh', 0], ['Water', v.water, 'm³', 3]];
+    var eDp = [v.electric.typed, v.electric.photo && v.electric.photo.reading].some(function(x) { var n = _reNum(x); return n !== null && Math.round(n) !== n; }) ? 2 : 0;
+    var checks = [['Electric', v.electric, 'kWh', eDp], ['Water', v.water, 'm³', 3]];
     var matched = 0;
     checks.forEach(function(c) {
       var ph = c[1].photo || {};
@@ -112,7 +113,8 @@ function _reFindings(d, payload, v, reportPhotos, meters) {
     if (v.orderMsg) warn.push({ text: 'Meter readings: ' + v.orderMsg + '. No utility cost worked out.' });
   }
   // 2. photo dates: checkout-1 to checkout+3 is this turnover (the Staff app's meter photo rule); outside it is flagged
-  var ref = String((v && v.stay && v.stay.checkout) || payload.checkOutDate || (payload.formData && payload.formData.checkOutDate) || d.cleaningDate || '');
+  var midStay = String(payload.cleaningType || (payload.formData && payload.formData.cleaningType) || '') === 'mid_stay';
+  var ref = midStay ? String(d.cleaningDate || '') : String((v && v.stay && v.stay.checkout) || payload.checkOutDate || (payload.formData && payload.formData.checkOutDate) || d.cleaningDate || '');
   var okRef = /^\d{4}-\d{2}-\d{2}$/.test(ref);
   var bySection = {}, timed = 0, dated = [];
   reportPhotos.forEach(function(p) {
@@ -164,13 +166,15 @@ function _reCell(label, value, extra) {
 
 function _reLine(warn, text) {
   return '<tr><td style="padding:3px 6px 3px 0;font-size:0.85em;color:' + (warn ? RE_BROWN : RE_GREEN) + ';font-weight:700;width:18px;vertical-align:top;">'
-    + (warn ? '⚠' : '✓') + '</td><td style="padding:3px 0;font-size:0.85em;color:' + RE_INK + ';font-weight:' + (warn ? 700 : 400) + ';vertical-align:top;">'
+    + (warn ? '⚠' : '✓') + '</td><td style="padding:3px 0;font-size:0.85em;color:' + RE_INK + ';font-weight:400;vertical-align:top;">'
     + _esc(text) + '</td></tr>';
 }
 
 function _reMeterCard(p, cid, icon, name, fact, typedRaw, unit, dp, cleaner) {
   var typed = _reNum(fact ? fact.typed : typedRaw);
-  var shown = (typedRaw && typedRaw !== 'Not recorded') ? String(typedRaw) : (typed === null ? 'Not recorded' : _reFmt(typed, dp));
+  var raw = (typedRaw && typedRaw !== 'Not recorded') ? String(typedRaw).trim() : '';
+  var dec = /\.(\d+)$/.test(raw) ? raw.split('.').pop().length : (raw ? 0 : dp);
+  var shown = typed === null ? (raw || 'Not recorded') : _reFmt(typed, dec);
   var missing = shown === 'Not recorded';
   var t = p ? _reDate(p.takenAt) : null;
   var ph = fact && fact.photo ? fact.photo.status : null;
@@ -181,7 +185,7 @@ function _reMeterCard(p, cid, icon, name, fact, typedRaw, unit, dp, cleaner) {
   var img = (p && cid)
     ? '<a href="' + _esc(_reView(p.url)) + '" style="display:block;text-decoration:none;"><img src="cid:' + cid + '" width="100%" alt="'
       + _esc(name + ' meter photo' + (t ? ', ' + _reDayShort(_reDay(t)) + ' ' + _reHm(t) : '') + '. Tap to zoom.')
-      + '" style="display:block;width:100%;height:auto;margin:0 auto;border:1px solid ' + RE_SAND + ';border-radius:4px;"></a>'
+      + '" style="display:block;width:100%;max-width:200px;height:auto;margin:0 auto;border:1px solid ' + RE_SAND + ';border-radius:4px;"></a>'
     : '<div style="padding:22px 4px;background:' + RE_PAPER + ';border:1px dashed ' + RE_LINE + ';border-radius:4px;font-size:0.8em;color:' + RE_GREY + ';">No photo</div>';
   return '<td width="48%" style="background:#ffffff;border-radius:8px;padding:10px;text-align:center;vertical-align:top;">'
     + img
@@ -203,18 +207,19 @@ function _reUtilities(d, v) {
   if ((kwh === null && m3 === null) || !(nights > 0)) return '';
   var TD = 'padding:7px 8px;border-bottom:1px solid ' + RE_SAND + ';', R = 'text-align:right;white-space:nowrap;';
   var stay = v && v.stay && v.stay.checkin && v.stay.checkout
+    && /^\d{4}-\d{2}-\d{2}$/.test(String(v.stay.checkin)) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.stay.checkout))
     ? _reDayShort(v.stay.checkin) + ' → ' + _reDayShort(v.stay.checkout) + ' · ' : '';
   var ec = c && c.electric ? c.electric.php : null, wc = c && c.water ? c.water.php : null;
   var rows = ''
     + '<tr style="font-size:0.72em;font-weight:700;color:' + RE_BROWN + ';text-transform:uppercase;letter-spacing:0.5px;"><td style="' + TD + '"></td><td style="' + TD + R + '">Used</td><td style="' + TD + R + '">Cost</td></tr>'
-    + '<tr style="font-size:0.88em;color:' + RE_INK + ';"><td style="' + TD + '">⚡ Electric</td><td style="' + TD + R + '">' + (kwh === null ? '—' : _reFmt(kwh, 2) + ' kWh') + '</td><td style="' + TD + R + '">' + _rePeso(ec) + '</td></tr>'
-    + '<tr style="font-size:0.88em;color:' + RE_INK + ';"><td style="' + TD + '">💧 Water</td><td style="' + TD + R + '">' + (m3 === null ? '—' : _reFmt(m3, 3) + ' m³') + '</td><td style="' + TD + R + '">' + _rePeso(wc) + '</td></tr>';
+    + '<tr style="font-size:0.88em;color:' + RE_INK + ';"><td style="' + TD + '">⚡ Electric</td><td style="' + TD + R + '">' + (kwh === null ? 'n/a' : _reFmt(kwh, 2) + ' kWh') + '</td><td style="' + TD + R + '">' + _rePeso(ec) + '</td></tr>'
+    + '<tr style="font-size:0.88em;color:' + RE_INK + ';"><td style="' + TD + '">💧 Water</td><td style="' + TD + R + '">' + (m3 === null ? 'n/a' : _reFmt(m3, 3) + ' m³') + '</td><td style="' + TD + R + '">' + _rePeso(wc) + '</td></tr>';
   if (c && c.subtotal !== null && c.subtotal !== undefined) {
     rows += '<tr style="font-size:0.92em;color:' + RE_INK + ';font-weight:700;"><td style="padding:8px;">Stay subtotal</td><td></td><td style="padding:8px;' + R + 'color:' + RE_GREEN + ';">' + _rePeso(c.subtotal) + '</td></tr>';
   }
   if (nights > 1) {
     rows += '<tr style="font-size:0.82em;color:' + RE_BROWN + ';"><td style="padding:0 8px 8px;vertical-align:top;">Per night</td><td style="padding:0 8px 8px;text-align:right;">'
-      + (kwh === null ? '—' : _reFmt(kwh / nights, 2) + ' kWh') + '<br>' + (m3 === null ? '—' : _reFmt(m3 / nights, 3) + ' m³') + '</td><td style="padding:0 8px 8px;' + R + 'vertical-align:top;">'
+      + (kwh === null ? 'n/a' : _reFmt(kwh / nights, 2) + ' kWh') + '<br>' + (m3 === null ? 'n/a' : _reFmt(m3 / nights, 3) + ' m³') + '</td><td style="padding:0 8px 8px;' + R + 'vertical-align:top;">'
       + _rePeso(c && c.perNight) + '</td></tr>';
   }
   var notes = [];
@@ -230,7 +235,7 @@ function _reUtilities(d, v) {
   if (!c && v && v.orderMsg) notes.push('No cost: a meter reading is lower than the last one.');
   else if (!c) notes.push('No cost worked out for this report.');
   return '<table width="100%" cellpadding="0" cellspacing="0" style="background:' + RE_PAPER + ';border:1px solid ' + RE_SAND + ';border-radius:10px;margin-bottom:20px;">'
-    + '<tr><td colspan="3" style="padding:10px 12px 6px;font-weight:700;color:' + RE_INK + ';font-size:0.92em;">💡 Utilities this booking'
+    + '<tr><td colspan="3" style="padding:10px 12px 6px;font-weight:700;color:' + RE_INK + ';font-size:0.92em;">💡 Utilities this booking <span style="font-weight:400;color:' + RE_GREY + ';">(estimate)</span>'
     + '<span style="display:block;font-weight:400;font-size:0.82em;color:' + RE_BROWN + ';margin-top:2px;">' + stay + nights + ' night' + (nights === 1 ? '' : 's') + '</span></td></tr>'
     + rows
     + '<tr><td colspan="3" style="padding:8px 12px 10px;font-size:0.75em;color:' + RE_BROWN + ';border-top:1px solid ' + RE_SAND + ';">' + notes.map(_esc).join('<br>') + '</td></tr>'
@@ -245,8 +250,8 @@ function _reThumb(p, cid, cleanDay) {
   return '<td width="33%" style="padding:4px;vertical-align:top;text-align:center;">'
     + '<a href="' + _esc(_reView(p.url)) + '" style="text-decoration:none;"><img src="cid:' + cid + '" width="100%" alt="' + _esc(cap + '. Tap to zoom.')
     + '" style="display:block;width:100%;height:auto;border:' + bd + ';"></a>'
-    + '<span style="display:block;font-size:0.75em;color:' + (p.flagged ? RE_INK : RE_GREY) + ';font-weight:' + (p.flagged ? 700 : 400) + ';margin-top:3px;">'
-    + (p.flagged ? '⚠ ' : '') + _esc(cap) + '</span></td>';
+    + '<span style="display:block;font-size:0.75em;color:' + (p.flagged ? RE_INK : RE_GREY) + ';font-weight:400;margin-top:3px;">'
+    + _esc(cap) + '</span></td>';
 }
 
 function _reMore(n, url) {
@@ -282,18 +287,18 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
   if (times.length) {
     var a = times[0], b = times[times.length - 1];
     var sameDay = _reDay(a) === _reDay(b) && _reDay(a) === cleanDay;
-    span.push('Photos ' + (sameDay ? _reHm(a) + ' – ' + _reHm(b)
-      : _reDayShort(_reDay(a)) + ' ' + _reHm(a) + ' – ' + _reDayShort(_reDay(b)) + ' ' + _reHm(b)));
+    span.push('Photos ' + (sameDay ? _reHm(a) + ' to ' + _reHm(b)
+      : _reDayShort(_reDay(a)) + ' ' + _reHm(a) + ' to ' + _reDayShort(_reDay(b)) + ' ' + _reHm(b)));
   }
   if (mt) span.push('meters ' + (_reDay(mt) === cleanDay ? '' : _reDayShort(_reDay(mt)) + ' ') + _reHm(mt));
-  var nightsLabel = d.numberOfNights > 0 ? d.numberOfNights + ' night' + (d.numberOfNights !== 1 ? 's' : '') : '—';
+  var nightsLabel = d.numberOfNights > 0 ? d.numberOfNights + ' night' + (d.numberOfNights !== 1 ? 's' : '') : 'n/a';
 
   var summary = '<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;background:' + RE_PAPER + ';border-radius:10px;overflow:hidden;border:1px solid ' + RE_SAND + ';">'
-    + '<tr>' + _reCell('Property', _esc(d.unitName)) + _reCell('Cleaning Date', _esc(d.cleaningDate ? _formatReadableDate(d.cleaningDate) : '—')) + '</tr>'
+    + '<tr>' + _reCell('Property', _esc(d.unitName)) + _reCell('Cleaning Date', _esc(/^\d{4}-\d{2}-\d{2}$/.test(String(d.cleaningDate)) ? _reDayShort(d.cleaningDate) + ' ' + String(d.cleaningDate).slice(0, 4) : (d.cleaningDate ? _formatReadableDate(d.cleaningDate) : 'n/a'))) + '</tr>'
     + '<tr>' + _reCell('Cleaner', _esc(d.cleanerName))
     + _reCell('Time', _esc(d.startTime) + ' → ' + _esc(d.endTime) + (d.elapsedTime && d.elapsedTime !== '—' ? ' (' + _esc(d.elapsedTime) + ')' : ''),
         span.length ? '<span style="display:block;font-size:0.8em;color:' + RE_GREY + ';margin-top:3px;">' + _esc(span.join(' · ')) + '</span>' : '') + '</tr>'
-    + '<tr>' + _reCell('Last Guest', _esc(d.lastGuestName || '—')) + _reCell('Nights Stayed', _esc(nightsLabel)) + '</tr>'
+    + '<tr>' + _reCell('Last Guest', _esc(d.lastGuestName || 'n/a')) + _reCell('Nights Stayed', _esc(nightsLabel)) + '</tr>'
     + '<tr><td style="padding:12px 14px;" colspan="2"><span style="' + RE_LBL + 'margin-bottom:4px;">Completion</span>'
     + '<strong style="color:' + rateColor + ';font-size:1.3em;">' + rate + '%</strong>'
     + '<span style="color:' + RE_GREY + ';font-size:0.85em;margin-left:6px;">(' + d.done + ' / ' + d.total + ' items)</span></td></tr></table>';
@@ -310,7 +315,7 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
   var verifier = '';
   if (found.warn.length || found.ok.length) {
     var k = found.warn.length;
-    verifier = '<div style="background:' + RE_PAPER + ';border:' + (k ? '2px solid ' + RE_BROWN : '1px solid ' + RE_LINE) + ';border-radius:12px;padding:14px 18px;margin-bottom:20px;">'
+    verifier = '<div style="background:' + RE_PAPER + ';border:1px solid ' + (k ? RE_BROWN : RE_LINE) + ';border-radius:12px;padding:14px 18px;margin-bottom:20px;">'
       + '<p style="font-weight:700;color:' + RE_INK + ';margin:0 0 8px;font-size:1em;">🔎 Verifier · '
       + (k ? k + (k === 1 ? ' thing' : ' things') + ' to look at' : 'all clear') + '</p>'
       + '<table cellpadding="0" cellspacing="0" width="100%">'
@@ -325,7 +330,7 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
   var anyBad = [e, w].some(function(f) { return f && f.photo && (f.photo.status === 'mismatch' || f.photo.status === 'unreadable'); });
   var badge = both ? '✓ Verified' : anyBad ? '⚠ Check' : '';
   var eCid = meters.electric ? cidFor(meters.electric) : null, wCid = meters.water ? cidFor(meters.water) : null;
-  var meterBox = '<div style="background-color:#eaf4f0;background:linear-gradient(135deg,#eaf4f0,#e4f2ea);border:2px solid ' + RE_GREEN + ';border-radius:12px;padding:14px 16px;margin-bottom:20px;">'
+  var meterBox = '<div style="background-color:#eaf4f0;background:linear-gradient(135deg,#eaf4f0,#e4f2ea);border:1px solid ' + RE_GREEN + ';border-radius:12px;padding:14px 16px;margin-bottom:20px;">'
     + '<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px;"><tr><td style="font-weight:700;color:' + RE_GREEN + ';font-size:1em;">⚡💧 Meter Readings</td>'
     + '<td style="text-align:right;font-size:0.8em;font-weight:700;color:' + (anyBad ? RE_BROWN : RE_GREEN) + ';white-space:nowrap;">' + badge + '</td></tr></table>'
     + '<table width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;"><tr>'
@@ -365,7 +370,7 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
     notesBlock = '<div style="background:' + RE_PAPER + ';border:1px solid ' + RE_LINE + ';border-radius:10px;padding:1rem 1.25rem;margin-bottom:20px;">'
       + '<p style="font-weight:700;color:' + RE_INK + ';margin:0 0 0.6rem;">📝 Notes</p>'
       + regular.map(function(x) {
-          return '<div style="padding:0.35rem 0;border-bottom:1px solid #eee;"><strong style="color:' + RE_INK + ';">' + _esc(x.section || 'Note') + ':</strong> '
+          return '<div style="padding:0.35rem 0;border-bottom:1px solid ' + RE_SAND + ';"><strong style="color:' + RE_INK + ';">' + _esc(x.section || 'Note') + ':</strong> '
             + '<span style="color:' + RE_BROWN + ';">' + _esc(x.text || '') + '</span></div>';
         }).join('')
       + '</div>';
@@ -393,9 +398,9 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
     var rows = '';
     for (var i = 0; i < cells.length; i += 3) rows += '<tr>' + cells.slice(i, i + 3).join('') + '</tr>';
     var note = (sectionNotes[s] || []).map(function(t) {
-      return '<p style="margin:0 0 6px;font-size:0.82em;color:' + RE_INK + ';font-weight:700;">⚠ ' + _esc(t) + '</p>';
+      return '<p style="margin:0 0 6px;font-size:0.82em;color:' + RE_INK + ';">⚠ ' + _esc(t) + '</p>';
     }).join('');
-    photosBlock += '<div style="margin-bottom:1.25rem;"><p style="font-weight:700;color:' + RE_INK + ';font-size:0.82em;text-transform:uppercase;letter-spacing:1px;margin:0 0 0.4rem;border-bottom:2px solid ' + RE_SAND + ';padding-bottom:0.3rem;">📂 '
+    photosBlock += '<div style="margin-bottom:1.25rem;"><p style="font-weight:700;color:' + RE_INK + ';font-size:0.82em;text-transform:uppercase;letter-spacing:1px;margin:0 0 0.4rem;border-bottom:2px solid ' + RE_SAND + ';padding-bottom:0.3rem;">'
       + _esc(_reLabel(s, payload.sectionNames)) + ' <span style="font-weight:400;color:' + RE_GREY + ';text-transform:none;letter-spacing:0;">· ' + list.length + (list.length === 1 ? ' photo' : ' photos') + '</span></p>'
       + note + '<table width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;">' + rows + '</table></div>';
   });
@@ -403,40 +408,46 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
 
   var checklist = '';
   (d.checklistDetails || []).forEach(function(section) {
-    checklist += '<h4 style="margin:1.2rem 0 0.4rem;color:#1e4739;font-size:0.95em;border-bottom:1px solid ' + RE_SAND + ';padding-bottom:3px;">'
+    checklist += '<h4 style="margin:1.2rem 0 0.4rem;color:' + RE_GREEN + ';font-size:0.95em;border-bottom:1px solid ' + RE_SAND + ';padding-bottom:3px;">'
       + _esc(section.icon || '') + ' ' + _esc(section.title) + '</h4><ul style="list-style:none;padding-left:8px;margin:0;">';
     (section.items || []).forEach(function(item) {
       var urg = (item.text || '').indexOf('[URGENT]') !== -1;
       checklist += '<li style="margin-bottom:4px;' + (urg ? 'background:#fff5f5;padding:2px 6px;border-radius:4px;' : '') + '">'
-        + (item.checked ? '✅' : '<span style="color:' + RE_RED + ';">☐</span>') + ' <span style="color:#333;">' + _esc(item.text || '') + '</span></li>';
+        + (item.checked ? '✅' : '<span style="color:' + RE_RED + ';">☐</span>') + ' <span style="color:' + RE_INK + ';">' + _esc(item.text || '') + '</span></li>';
     });
     checklist += '</ul>';
   });
 
+  var now = new Date();
   var html = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>'
     + '<body style="font-family:Arial,Helvetica,sans-serif;background:#f5f4f0;margin:0;padding:16px;">'
     + '<div style="max-width:660px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,0.1);">'
     + '<div style="background-color:' + RE_INK + ';background:linear-gradient(135deg,' + RE_INK + ' 0%,' + RE_BROWN + ' 100%);padding:28px 24px;text-align:center;">'
     + '<h1 style="font-family:Georgia,serif;color:#ffffff;margin:0;font-size:1.7rem;letter-spacing:1px;">CASCADE HIDEAWAY</h1>'
     + '<p style="color:' + RE_SAND + ';margin:6px 0 0;font-size:0.82rem;text-transform:uppercase;letter-spacing:2px;">Cleaning &amp; Turn-over Report</p></div>'
-    + '<div style="padding:24px 28px;">'
+    + '<div style="padding:24px 20px;">'
     + summary + urgent + verifier + meterBox + util + crit + notesBlock
     + '<h3 style="color:' + RE_INK + ';border-top:1px solid ' + RE_SAND + ';padding-top:16px;margin:20px 0 12px;font-size:1.05em;">📸 Photos by Section</h3>'
     + photosBlock
+    + '<p style="margin-top:20px;font-size:0.82em;color:' + RE_GREY + ';"><a href="' + _esc(d.reportFolderUrl || '#') + '" style="color:' + RE_INK + ';">📁 View All Photos in Drive</a></p>'
     + '<h3 style="color:' + RE_INK + ';border-top:1px solid ' + RE_SAND + ';padding-top:16px;margin:20px 0 6px;font-size:1.05em;">📋 Full Checklist Details</h3>'
     + checklist
-    + '<p style="margin-top:20px;font-size:0.82em;color:' + RE_GREY + ';"><a href="' + _esc(d.reportFolderUrl || '#') + '" style="color:' + RE_INK + ';">📁 View All Photos in Drive</a></p>'
     + '</div>'
     + '<div style="background:' + RE_INK + ';padding:16px;text-align:center;">'
-    + '<p style="color:rgba(255,255,255,0.7);margin:0;font-size:0.8em;">✨ Cascade Hideaway Automated Report ✨</p>'
+    + '<p style="color:rgba(255,255,255,0.7);margin:0;font-size:0.8em;">Cascade Hideaway automated report</p>'
     + '<p style="color:rgba(255,255,255,0.55);margin:6px 0 0;font-size:0.72em;">Generated: '
-    + Utilities.formatDate(new Date(), RE_TZ, "MMMM d, yyyy 'at' h:mm a") + ' PHT (Manila)</p></div>'
+    + _reDayShort(_reDay(now)) + ' ' + _reDay(now).slice(0, 4) + ', ' + _reHm(now) + ' Manila time</p></div>'
     + '</div></body></html>';
 
   var attachments = [];
   [['electric', meters.electric], ['water', meters.water]].forEach(function(x) {
     var blob = x[1] ? _reBlob(x[1]) : null;
-    if (blob) attachments.push(blob.copyBlob().setName(x[0] + '_meter_' + cleanDay + '.jpg'));
+    var ext = (/\.(jpe?g|png|webp|heic)$/i.exec(String(x[1] && x[1].name || '')) || [0, 'jpg'])[1].toLowerCase();
+    if (blob) attachments.push(blob.copyBlob().setName(x[0] + '_meter_' + cleanDay + '.' + ext));
   });
+  var bytes = 0;
+  Object.keys(inline).forEach(function(k) { bytes += inline[k].getBytes().length; });
+  attachments.forEach(function(b) { bytes += b.getBytes ? b.getBytes().length : 0; });
+  if (bytes > 15 * 1024 * 1024) throw new Error('report e-mail too large: ' + bytes + ' bytes');
   return { html: html, inlineImages: inline, attachments: attachments };
 }

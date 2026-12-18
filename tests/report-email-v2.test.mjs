@@ -45,6 +45,8 @@ test('meter cards sit side by side, electric found by meterPhotoMeta, both origi
   assert.match(box, /✓ Verified/)
   assert.match(box, /typed by Honey · photo 20:56/)
   assert.match(box, /Last reading <strong[^>]*>4,988</)
+  assert.match(box, />5,006 <span/)
+  assert.match(box, />96\.636 <span/)
   assert.deepEqual(JSON.parse(JSON.stringify(r.attachments.map(a => a.name))), ['electric_meter_2026-12-16.jpg', 'water_meter_2026-12-16.jpg'])
 })
 
@@ -54,7 +56,7 @@ test('verifier: old photos, a repeated photo, and the meter check', () => {
   assert.match(html, /Kitchen &amp; Bathroom photos were taken on 14 Dec, 2 days before checkout\./)
   assert.match(html, /After Cleaning photo 2 is the same photo as Bedroom &amp; Living Room photo 1\./)
   assert.match(html, /Both meter readings match their photos\./)
-  assert.match(html, /⚠ Same as Bedroom &amp; Living Room 1/)
+  assert.match(html, />Same as Bedroom &amp; Living Room 1</)
 })
 
 test('a meter photo that reads another number is a finding and the badge says Check', () => {
@@ -71,7 +73,9 @@ test('utilities: costs, the rate month, the water split per night; the stay date
   assert.match(html, /November rate \(December not posted yet\)/)
   assert.match(html, /₱212 monthly minimum ÷ 31 days = ₱6\.84 a night/)
   assert.doesNotMatch(html, /Stay Dates/)
-  assert.match(html, /PHT \(Manila\)/)
+  assert.match(html, /Manila time</)
+  assert.match(html, /\(estimate\)/)
+  assert.doesNotMatch(html, /—|NaN|undefined/)
 })
 
 test('no verified block: no costs, still the use, no meter photo check', () => {
@@ -96,4 +100,17 @@ test('Code.gs sends v2 with its images and falls back to the classic e-mail on a
   assert.match(code, /const htmlEmail = emailV2 \? emailV2\.html : _buildEmailHtml\(emailArgs\);/)
   assert.match(code, /mail\.inlineImages = emailV2\.inlineImages; mail\.attachments = emailV2\.attachments;/)
   assert.match(code, /reportPhotos\.push\(\{ section: sectionId, index: i,/)
+})
+
+test('mid-stay clean: photo dates are checked against the cleaning day, not the stay checkout', () => {
+  const v = verified(); v.stay = { checkin: '2026-12-15', checkout: '2026-12-20', nights: 0 }
+  const ph = [P('section_bedroom', 0, 'B1', '2026-12-16T06:26:00Z')]
+  const { html } = load()._buildReportEmailV2(d, { verified: v, cleaningType: 'mid_stay' }, ph)
+  assert.doesNotMatch(html, /days before checkout/)
+})
+
+test('section names keep their other emoji intact', () => {
+  const { html } = load()._buildReportEmailV2(d, { sectionNames: { section_x: '🚿 Bathroom' } }, [P('section_x', 0, 'X', null)])
+  assert.match(html, /🚿 Bathroom/)
+  assert.doesNotMatch(html, /\uFFFD/)
 })

@@ -158,7 +158,23 @@ function pruneDedup() {
 function doGet(e) {
   const action = (e && e.parameter && e.parameter.action) ? e.parameter.action : '';
   if (action === 'lastReadings') return _handleLastReadings();
+  if (action === 'selftest') return _json(_selfTest());
   return _json({ ok: true, msg: 'Cascade Hideaway Web App v3.8 — online' });
+}
+
+// Run after every deploy: "online" alone does not prove access. Versions 17 and 20 were online while Drive was refused (D-153).
+// Reads only; the public answer carries no ids, names or error text.
+function _selfTest() {
+  const probe = function (name, fn) {
+    try { fn(); return true; }
+    catch (err) { Logger.log('[selftest] ' + name + ': ' + err); return false; }
+  };
+  const checks = {
+    drive: probe('drive', function () { DriveApp.getFolderById(ROOT_PHOTOS_FOLDER_ID).getName(); }),
+    sheet: probe('sheet', function () { SpreadsheetApp.openById(SHEET_ID).getName(); }),
+    mail:  probe('mail',  function () { if (MailApp.getRemainingDailyQuota() < 1) throw new Error('no quota left'); })
+  };
+  return { ok: checks.drive && checks.sheet && checks.mail, checks: checks };
 }
 
 function doPost(e) {

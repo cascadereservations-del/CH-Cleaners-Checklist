@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import crypto from 'node:crypto'
 
-const code = readFileSync(new URL('../Code.gs', import.meta.url), 'utf8')
+const code = readFileSync(new URL('../Code.gs', import.meta.url), 'utf8').replace(/\r\n/g, '\n')   // Windows checkouts have CRLF; pick() looks for LF
 const pick = (name) => { const i = code.indexOf('function ' + name + '('); return code.slice(i, code.indexOf('\n}\n', i) + 3) }
 const manila = (d, tz, pat) => {
   const q = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d).map(x => [x.type, x.value]))
@@ -35,6 +35,14 @@ const photos = () => [P('section_meter', 0, 'W', null, 'fw'), P('section_meter',
   P('section_bedroom', 0, 'B1', '2026-12-16T06:26:00Z'), P('section_kitchen', 0, 'K1', '2026-12-14T10:12:00Z'),
   P('section_afterclean', 0, 'A1', '2026-12-16T06:28:00Z'), P('section_afterclean', 1, 'B1', '2026-12-16T06:29:00Z')]
 const meta = [{ fileId: 'fe', meter: 'electric', takenAt: '2026-12-16T12:56:00Z' }, { fileId: 'fw', meter: 'water' }]
+
+test('two electric photos and no water photo: the second electric photo is not shown as water; unlabelled photos keep electric then water', () => {
+  const r = load(), two = [P('section_meter', 0, 'E1', null, 'e1'), P('section_meter', 1, 'E2', null, 'e2')]
+  const m = r._reMeterPhotos(two, { meterPhotoMeta: [{ fileId: 'e1', meter: 'electric' }, { fileId: 'e2', meter: 'electric' }] })
+  assert.equal(m.electric, two[0]); assert.equal(m.water, null)
+  const plain = r._reMeterPhotos(two, {})
+  assert.equal(plain.electric, two[0]); assert.equal(plain.water, two[1])
+})
 
 test('meter cards sit side by side, electric found by meterPhotoMeta, both originals attached', () => {
   const r = load()._buildReportEmailV2(d, { verified: verified(), meterPhotoMeta: meta }, photos())

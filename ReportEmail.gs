@@ -80,15 +80,16 @@ function _reMeterPhotos(reportPhotos, payload) {
   var meters = reportPhotos.filter(function(p) { return _reIsMeter(p.section); })
     .sort(function(a, b) { return a.index - b.index; });
   var meta = Array.isArray(payload.meterPhotoMeta) ? payload.meterPhotoMeta : [];
-  var out = { electric: null, water: null };
+  var out = { electric: null, water: null }, labelled = [];
   meters.forEach(function(p) {
     var m = null;
     meta.forEach(function(x) { if (x && p.srcFileId && x.fileId === p.srcFileId) m = x; });
     var which = (m && (m.meter === 'electric' || m.meter === 'water')) ? m.meter : null;
+    if (which) labelled.push(p);
     if (which && !out[which]) { out[which] = p; if (!p.takenAt && m.takenAt) p.takenAt = m.takenAt; }
   });
   meters.forEach(function(p) {
-    if (out.electric === p || out.water === p) return;
+    if (out.electric === p || out.water === p || labelled.indexOf(p) >= 0) return;   // a second electric photo is never the water photo
     if (!out.electric) out.electric = p; else if (!out.water) out.water = p;
   });
   return out;

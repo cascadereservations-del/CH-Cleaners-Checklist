@@ -122,3 +122,16 @@ test('section names keep their other emoji intact', () => {
   assert.match(html, /🚿 Bathroom/)
   assert.doesNotMatch(html, /\uFFFD/)
 })
+
+test('the card checklist writes the e-mail: its photos become the Drive copies, the checks and the cost go in at the mark; any other report keeps this e-mail', () => {
+  const src = 'https://x.supabase.co/storage/v1/object/sign/cleaning-photos/p/u/s/a1.jpg?token=t&amp;x=1'
+  const ph = [...photos().slice(0, 2), P('section_afterclean', 0, 'A1', null, 'p/u/s/a1.jpg')]
+  const page = '<table><tr><td>Bed <a href="' + src + '"><img src="' + src + '" alt="Bed"></a></td></tr><!--C8:COSTS--></table>'
+  const r = load()._buildReportEmailV2(d, { verified: verified(), meterPhotoMeta: meta, emailHtml: page }, ph)
+  assert.ok(!r.html.includes('supabase.co') && !r.html.includes('C8:COSTS'))
+  assert.match(r.html, /<a href="https:\/\/drive\.google\.com\/file\/d\/A1\/view"><img src="cid:p1" alt="Bed">/)
+  assert.deepEqual(Object.keys(r.inlineImages), ['p1'])
+  assert.match(r.html, /Stay subtotal/); assert.match(r.html, /₱216\.91/); assert.match(r.html, /Verifier/)
+  assert.equal(r.attachments.length, 2)
+  assert.match(load()._buildReportEmailV2(d, { verified: verified(), emailHtml: '<p>old page</p>' }, ph).html, /CASCADE HIDEAWAY/)
+})

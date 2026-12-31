@@ -261,6 +261,20 @@ function _reMore(n, url) {
     + ' more<br><span style="font-weight:400;color:' + RE_GREY + ';">in Drive</span></a></td>';
 }
 
+/* The card checklist (Dec 31 2026) writes the e-mail itself and marks where the cost goes. Here its photo links, which stop working after
+   15 minutes, become the Drive copies (shown inline), and the checks and the cost worked out by submit-cleaning go in at the mark. */
+var RE_COSTS = '<!--C8:COSTS-->';
+function _rePageEmail(pageHtml, middle, reportPhotos, cidFor) {
+  var html = pageHtml.split(RE_COSTS).join(middle ? '<tr><td style="padding:18px 24px 0;border-top:1px solid #E6E0D9">' + middle + '</td></tr>' : '');
+  reportPhotos.forEach(function(p) {
+    if (!p.srcFileId) return;
+    var at = '="[^"]*' + String(p.srcFileId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^"]*"', src = new RegExp('src' + at, 'g');
+    if (src.test(html)) { var cid = cidFor(p); if (cid) html = html.replace(src, 'src="cid:' + cid + '"'); }
+    html = html.replace(new RegExp('href' + at, 'g'), function() { return 'href="' + _esc(_reView(p.url)) + '"'; });
+  });
+  return html;
+}
+
 function _buildReportEmailV2(d, payload, reportPhotos) {
   payload = payload || {};
   reportPhotos = (reportPhotos || []).filter(function(p) { return p && p.url; });
@@ -439,6 +453,9 @@ function _buildReportEmailV2(d, payload, reportPhotos) {
     + '<p style="color:rgba(255,255,255,0.55);margin:6px 0 0;font-size:0.72em;">Generated: '
     + _reDayShort(_reDay(now)) + ' ' + _reDay(now).slice(0, 4) + ', ' + _reHm(now) + ' Manila time</p></div>'
     + '</div></body></html>';
+
+  var page = String(payload.emailHtml || '');
+  if (page.indexOf(RE_COSTS) >= 0) { inline = {}; n = 0; html = _rePageEmail(page, verifier + util, reportPhotos, cidFor); }
 
   var attachments = [];
   [['electric', meters.electric], ['water', meters.water]].forEach(function(x) {
